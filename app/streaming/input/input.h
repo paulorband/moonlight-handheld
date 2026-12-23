@@ -5,8 +5,11 @@
 
 #include "SDL_compat.h"
 
+#include <QScopedPointer>
 #include <QSet>
 #include <QStringList>
+
+class QuickMenu;
 
 struct GamepadState {
     SDL_GameController* controller;
@@ -22,6 +25,9 @@ struct GamepadState {
     SDL_TimerID mouseEmulationTimer;
     uint32_t lastStartDownTime;
     uint32_t emulatedMouseButtons;
+
+    // Non-zero while Back is the only button held, to open the quick menu
+    uint32_t backHoldStartTime;
 
     bool clickpadButtonEmulationEnabled;
     bool emulatedClickpadButtonDown;
@@ -162,6 +168,31 @@ public:
 
     void updatePointerRegionLock();
 
+    // Some renderers on Steam Link and macOS can't display the quick menu
+    static constexpr bool isQuickMenuSupported()
+    {
+#if defined(STEAM_LINK) || defined(Q_OS_DARWIN)
+        return false;
+#else
+        return true;
+#endif
+    }
+
+    // Used by the quick menu
+    void handleQuickMenuTick();
+    void redrawQuickMenu();
+    void closeQuickMenu();
+    void notifyQuickMenuClosed();
+    SDL_Window* getWindow() { return m_Window; }
+    bool hasGamepad();
+    bool isGamepadMouseActive();
+    void toggleGamepadMouse();
+    bool isTouchTrackpad() { return !m_AbsoluteTouchMode; }
+    void toggleTouchMode();
+    void pasteClipboard();
+    bool canMinimize();
+    void minimizeWindow();
+
     static
     QString getUnmappedGamepads();
 
@@ -178,6 +209,7 @@ private:
         KeyComboTogglePointerRegionLock,
         KeyComboQuitAndExit,
         KeyComboToggleKeyboardGrab,
+        KeyComboToggleQuickMenu,
         KeyComboMax
     };
 
@@ -185,6 +217,14 @@ private:
     findStateForGamepad(SDL_JoystickID id);
 
     void sendGamepadState(GamepadState* state);
+
+    void setMouseEmulationActive(GamepadState* state, bool active);
+
+    void openQuickMenu();
+
+    void cancelActiveTouches();
+
+    bool handleQuickMenuFingerEvent(SDL_TouchFingerEvent* event);
 
     void sendGamepadBatteryState(GamepadState* state, SDL_JoystickPowerLevel level);
 
@@ -261,6 +301,9 @@ private:
     SDL_TimerID m_DragTimer;
     char m_DragButton;
     int m_NumFingersDown;
+
+    // Only present in handheld mode
+    QScopedPointer<QuickMenu> m_QuickMenu;
 
     static const int k_ButtonMap[];
 };

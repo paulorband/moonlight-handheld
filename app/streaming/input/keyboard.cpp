@@ -1,4 +1,5 @@
 #include "streaming/session.h"
+#include "quickmenu.h"
 
 #include <Limelight.h>
 #include "SDL_compat.h"
@@ -184,6 +185,17 @@ void SdlInputHandler::performSpecialKeyCombo(KeyCombo combo)
         updateKeyboardGrabState();
         break;
 
+    case KeyComboToggleQuickMenu:
+        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+                    "Detected quick menu combo");
+        if (m_QuickMenu->isOpen()) {
+            m_QuickMenu->close();
+        }
+        else {
+            openQuickMenu();
+        }
+        break;
+
     default:
         Q_UNREACHABLE();
     }
@@ -231,6 +243,14 @@ void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
                 return;
             }
         }
+    }
+
+    if (m_QuickMenu && m_QuickMenu->isOpen() && !m_QuickMenu->isKeyboardOpen()) {
+        // The quick menu can be used with a keyboard too
+        if (event->state == SDL_PRESSED) {
+            m_QuickMenu->handleKey(event->keysym.scancode);
+        }
+        return;
     }
 
     // Set modifier flags

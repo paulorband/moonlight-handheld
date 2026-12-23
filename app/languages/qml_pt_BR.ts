@@ -1192,6 +1192,30 @@
         <source>Automatically detect blocked connections (Recommended)</source>
         <translation>Detectar automaticamente conexões bloqueadas (Recomendado)</translation>
     </message>
+    <message>
+        <source>Handheld Settings</source>
+        <translation>Configurações de Portátil</translation>
+    </message>
+    <message>
+        <source>Handheld mode</source>
+        <translation>Modo portátil</translation>
+    </message>
+    <message>
+        <source>Optimizes Moonlight for handheld PCs with a quick menu and keyboard while streaming, an on-screen keyboard for text fields, and gamepad button hints.</source>
+        <translation>Otimiza o Moonlight para PCs portáteis com um menu rápido e teclado durante o stream, um teclado na tela para campos de texto e dicas dos botões do controle.</translation>
+    </message>
+    <message>
+        <source>Hold the View (Select) button or tap the screen with three fingers while streaming to open the quick menu.</source>
+        <translation>Segure o botão View (Select) ou toque na tela com três dedos durante o stream para abrir o menu rápido.</translation>
+    </message>
+    <message>
+        <source>Use recommended settings for this screen</source>
+        <translation>Usar configurações recomendadas para esta tela</translation>
+    </message>
+    <message>
+        <source>Sets the resolution, frame rate, and default bitrate to match this screen, and displays Moonlight in fullscreen.</source>
+        <translation>Ajusta a resolução, a taxa de quadros e o bitrate padrão para esta tela e exibe o Moonlight em tela cheia.</translation>
+    </message>
 </context>
 <context>
     <name>StreamSegue</name>
@@ -1240,6 +1264,10 @@
         <location filename="../gui/StreamSegue.qml" line="169"/>
         <source>Ctrl+Alt+Shift+Q</source>
         <translation>Ctrl+Alt+Shift+Q</translation>
+    </message>
+    <message>
+        <source>Hold the View (Select) button or tap the screen with three fingers to open the quick menu</source>
+        <translation>Segure o botão View (Select) ou toque na tela com três dedos para abrir o menu rápido</translation>
     </message>
 </context>
 <context>
@@ -1323,6 +1351,168 @@
         <location filename="../gui/main.qml" line="517"/>
         <source>Enter the IP address of your host PC:</source>
         <translation>Digite o endereço IP do seu PC host:</translation>
+    </message>
+    <message>
+        <source>Select</source>
+        <translation>Selecionar</translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation>Voltar</translation>
+    </message>
+    <message>
+        <source>Quit</source>
+        <translation>Sair</translation>
+    </message>
+    <message>
+        <source>Options</source>
+        <translation>Opções</translation>
+    </message>
+    <message>
+        <source>Section</source>
+        <translation>Seção</translation>
+    </message>
+    <message>
+        <source>Do you want to reconnect to %1?</source>
+        <translation>Deseja reconectar a %1?</translation>
+    </message>
+</context>
+<context>
+    <name>OnScreenKeyboard</name>
+    <message>
+        <source>Space</source>
+        <translation>Espaço</translation>
+    </message>
+    <message>
+        <source>Done</source>
+        <translation>Concluir</translation>
+    </message>
+    <message>
+        <source>Type</source>
+        <translation>Digitar</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Fechar</translation>
+    </message>
+    <message>
+        <source>Erase</source>
+        <translation>Apagar</translation>
+    </message>
+</context>
+<context>
+    <name>QuickMenu</name>
+    <message>
+        <source>On</source>
+        <translation>Ligado</translation>
+    </message>
+    <message>
+        <source>Off</source>
+        <translation>Desligado</translation>
+    </message>
+    <message>
+        <source>Keyboard</source>
+        <translation>Teclado</translation>
+    </message>
+    <message>
+        <source>Special keys</source>
+        <translation>Teclas especiais</translation>
+    </message>
+    <message>
+        <source>Control mouse with gamepad</source>
+        <translation>Controlar mouse com o controle</translation>
+    </message>
+    <message>
+        <source>Touchscreen</source>
+        <translation>Tela sensível ao toque</translation>
+    </message>
+    <message>
+        <source>Trackpad</source>
+        <translation>Trackpad</translation>
+    </message>
+    <message>
+        <source>Direct touch</source>
+        <translation>Toque direto</translation>
+    </message>
+    <message>
+        <source>Performance stats</source>
+        <translation>Estatísticas de desempenho</translation>
+    </message>
+    <message>
+        <source>Type clipboard text</source>
+        <translation>Digitar texto copiado</translation>
+    </message>
+    <message>
+        <source>Minimize Moonlight</source>
+        <translation>Minimizar o Moonlight</translation>
+    </message>
+    <message>
+        <source>Disconnect (keep game running)</source>
+        <translation>Desconectar (manter jogo aberto)</translation>
+    </message>
+    <message>
+        <source>Quit game on host</source>
+        <translation>Encerrar jogo no host</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Cancelar</translation>
+    </message>
+    <message>
+        <source>Quit game</source>
+        <translation>Encerrar jogo</translation>
+    </message>
+    <message>
+        <source>Space</source>
+        <translation>Espaço</translation>
+    </message>
+    <message>
+        <source>Battery %1%</source>
+        <translation>Bateria %1%</translation>
+    </message>
+    <message>
+        <source>Battery %1% (plugged in)</source>
+        <translation>Bateria %1% (na tomada)</translation>
+    </message>
+    <message>
+        <source>Quit game? Unsaved progress will be lost.</source>
+        <translation>Encerrar jogo? O progresso não salvo será perdido.</translation>
+    </message>
+    <message>
+        <source>Quick menu</source>
+        <translation>Menu rápido</translation>
+    </message>
+    <message>
+        <source>Select</source>
+        <translation>Selecionar</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Fechar</translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation>Voltar</translation>
+    </message>
+    <message>
+        <source>Type</source>
+        <translation>Digitar</translation>
+    </message>
+    <message>
+        <source>Erase</source>
+        <translation>Apagar</translation>
+    </message>
+    <message>
+        <source>Symbols</source>
+        <translation>Símbolos</translation>
+    </message>
+    <message>
+        <source>Cursor</source>
+        <translation>Cursor</translation>
+    </message>
+    <message>
+        <source>Menu</source>
+        <translation>Menu</translation>
     </message>
 </context>
 </TS>

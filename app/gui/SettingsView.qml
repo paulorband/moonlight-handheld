@@ -69,6 +69,58 @@ Flickable {
         }
     }
 
+    // Moves focus to the first control of the next or previous settings group
+    function changeGroup(delta) {
+        var groups = [handheldSettingsGroupBox, basicSettingsGroupBox, audioSettingsGroupBox, hostSettingsGroupBox,
+                      uiSettingsGroupBox, inputSettingsGroupBox, gamepadSettingsGroupBox, advancedSettingsGroupBox]
+
+        var current = -1
+        for (var item = Window.activeFocusItem; item && current === -1; item = item.parent) {
+            current = groups.indexOf(item)
+        }
+
+        var next = current === -1 ? 0 : (current + delta + groups.length) % groups.length
+        groups[next].nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
+
+        // Show the whole group rather than only the focused control
+        autoScrollAnimation.stop()
+        autoScrollAnimation.from = contentY
+        autoScrollAnimation.to = Math.max(0, Math.min(groups[next].mapToItem(contentItem, 0, 0).y - 10, contentHeight - height))
+        autoScrollAnimation.start()
+    }
+
+    // The gamepad's LB and RB buttons are sent as these keys in handheld mode
+    Keys.onPressed: {
+        if (event.key === Qt.Key_PageUp || event.key === Qt.Key_PageDown) {
+            changeGroup(event.key === Qt.Key_PageDown ? 1 : -1)
+            event.accepted = true
+        }
+    }
+
+    function applyHandheldSettings() {
+        SystemProperties.refreshDisplays()
+
+        var resolution = SystemProperties.getNativeResolution(0)
+        var refreshRate = SystemProperties.getRefreshRate(0)
+        if (resolution.width > 0 && resolution.height > 0) {
+            StreamingPreferences.width = resolution.width
+            StreamingPreferences.height = resolution.height
+        }
+        if (refreshRate > 0) {
+            StreamingPreferences.fps = Math.min(refreshRate, 120)
+        }
+        StreamingPreferences.bitrateKbps = StreamingPreferences.getDefaultBitrate(StreamingPreferences.width,
+                                                                                  StreamingPreferences.height,
+                                                                                  StreamingPreferences.fps,
+                                                                                  StreamingPreferences.enableYUV444)
+        StreamingPreferences.windowMode = StreamingPreferences.recommendedFullScreenMode
+        StreamingPreferences.uiDisplayMode = StreamingPreferences.UI_FULLSCREEN
+        window.showFullScreen()
+
+        // Recreate this page to show the new values
+        stackView.replace(settingsPage, "qrc:/gui/SettingsView.qml")
+    }
+
     StackView.onActivated: {
         // This enables Tab and BackTab based navigation rather than arrow keys.
         // It is required to shift focus between controls on the settings page.
@@ -76,7 +128,12 @@ Flickable {
 
         // Highlight the first item if a gamepad is connected
         if (SdlGamepadKeyNavigation.getConnectedGamepads() > 0) {
-            resolutionComboBox.forceActiveFocus(Qt.TabFocus)
+            if (StreamingPreferences.handheldMode) {
+                handheldModeCheck.forceActiveFocus(Qt.TabFocus)
+            }
+            else {
+                resolutionComboBox.forceActiveFocus(Qt.TabFocus)
+            }
         }
     }
 
@@ -98,6 +155,48 @@ Flickable {
         id: settingsColumn1
         width: settingsPage.width / 2
         spacing: 15
+
+        GroupBox {
+            id: handheldSettingsGroupBox
+            width: (parent.width - (parent.leftPadding + parent.rightPadding))
+            padding: 12
+            title: "<font color=\"skyblue\">" + qsTr("Handheld Settings") + "</font>"
+            font.pointSize: 12
+
+            Column {
+                anchors.fill: parent
+                spacing: 5
+
+                CheckBox {
+                    id: handheldModeCheck
+                    width: parent.width
+                    text: qsTr("Handheld mode")
+                    font.pointSize: 12
+                    checked: StreamingPreferences.handheldMode
+                    onCheckedChanged: {
+                        StreamingPreferences.handheldMode = checked
+                    }
+
+                    ToolTip.delay: 1000
+                    ToolTip.timeout: 10000
+                    ToolTip.visible: hovered || (StreamingPreferences.handheldMode && visualFocus)
+                    ToolTip.text: qsTr("Optimizes Moonlight for handheld PCs with a quick menu and keyboard while streaming, an on-screen keyboard for text fields, and gamepad button hints.") + "\n\n" +
+                                  qsTr("Hold the View (Select) button or tap the screen with three fingers while streaming to open the quick menu.")
+                }
+
+                Button {
+                    text: qsTr("Use recommended settings for this screen")
+                    font.pointSize: 12
+                    visible: StreamingPreferences.handheldMode
+                    onClicked: applyHandheldSettings()
+
+                    ToolTip.delay: 1000
+                    ToolTip.timeout: 5000
+                    ToolTip.visible: hovered || visualFocus
+                    ToolTip.text: qsTr("Sets the resolution, frame rate, and default bitrate to match this screen, and displays Moonlight in fullscreen.")
+                }
+            }
+        }
 
         GroupBox {
             id: basicSettingsGroupBox
@@ -306,6 +405,9 @@ Flickable {
                             onOpened: {
                                 // Force keyboard focus on the textbox so keyboard navigation works
                                 widthField.forceActiveFocus()
+                                onScreenKeyboard.edit(widthField, function() {
+                                    onScreenKeyboard.edit(heightField, customResolutionDialog.accept)
+                                })
 
                                 // standardButton() was added in Qt 5.10, so we must check for it first
                                 if (customResolutionDialog.standardButton) {
@@ -475,6 +577,7 @@ Flickable {
                             onOpened: {
                                 // Force keyboard focus on the textbox so keyboard navigation works
                                 fpsField.forceActiveFocus()
+                                onScreenKeyboard.edit(fpsField, customFpsDialog.accept)
 
                                 // standardButton() was added in Qt 5.10, so we must check for it first
                                 if (customFpsDialog.standardButton) {
@@ -802,7 +905,7 @@ Flickable {
 
                     ToolTip.delay: 1000
                     ToolTip.timeout: 5000
-                    ToolTip.visible: hovered
+                    ToolTip.visible: hovered || (StreamingPreferences.handheldMode && visualFocus)
                     ToolTip.text: qsTr("Fullscreen generally provides the best performance, but borderless windowed may work better with features like macOS Spaces, Alt+Tab, screenshot tools, on-screen overlays, etc.")
                 }
 
@@ -822,7 +925,7 @@ Flickable {
 
                         ToolTip.delay: 1000
                         ToolTip.timeout: 5000
-                        ToolTip.visible: hovered
+                        ToolTip.visible: hovered || (StreamingPreferences.handheldMode && visualFocus)
                         ToolTip.text: qsTr("Disabling V-Sync allows sub-frame rendering latency, but it can display visible tearing")
                     }
 
@@ -838,7 +941,7 @@ Flickable {
                         }
                         ToolTip.delay: 1000
                         ToolTip.timeout: 5000
-                        ToolTip.visible: hovered
+                        ToolTip.visible: hovered || (StreamingPreferences.handheldMode && visualFocus)
                         ToolTip.text: qsTr("Frame pacing reduces micro-stutter by delaying frames that come in too early")
                     }
                 }
@@ -859,7 +962,7 @@ Flickable {
 
                     ToolTip.delay: 1000
                     ToolTip.timeout: 5000
-                    ToolTip.visible: hovered
+                    ToolTip.visible: hovered || (StreamingPreferences.handheldMode && visualFocus)
                     ToolTip.text: enabled ?
                                       qsTr("The stream will be HDR-capable, but some games may require an HDR monitor on your host PC to enable HDR mode.")
                                     :
@@ -939,7 +1042,7 @@ Flickable {
 
                     ToolTip.delay: 1000
                     ToolTip.timeout: 5000
-                    ToolTip.visible: hovered
+                    ToolTip.visible: hovered || (StreamingPreferences.handheldMode && visualFocus)
                     ToolTip.text: qsTr("You must restart any game currently in progress for this setting to take effect")
                 }
 
@@ -956,7 +1059,7 @@ Flickable {
 
                     ToolTip.delay: 1000
                     ToolTip.timeout: 5000
-                    ToolTip.visible: hovered
+                    ToolTip.visible: hovered || (StreamingPreferences.handheldMode && visualFocus)
                     ToolTip.text: qsTr("Mutes Moonlight's audio when you Alt+Tab out of the stream or click on a different window.")
                 }
             }
@@ -996,7 +1099,7 @@ Flickable {
 
                     ToolTip.delay: 1000
                     ToolTip.timeout: 5000
-                    ToolTip.visible: hovered
+                    ToolTip.visible: hovered || (StreamingPreferences.handheldMode && visualFocus)
                     ToolTip.text: qsTr("This will close the app or game you are streaming when you end your stream. You will lose any unsaved progress!")
                 }
             }
@@ -1280,7 +1383,7 @@ Flickable {
 
                     ToolTip.delay: 1000
                     ToolTip.timeout: 5000
-                    ToolTip.visible: hovered
+                    ToolTip.visible: hovered || (StreamingPreferences.handheldMode && visualFocus)
                     ToolTip.text: qsTr("Updates your Discord status to display the name of the game you're streaming.")
                 }
 
@@ -1296,7 +1399,7 @@ Flickable {
 
                     ToolTip.delay: 1000
                     ToolTip.timeout: 5000
-                    ToolTip.visible: hovered
+                    ToolTip.visible: hovered || (StreamingPreferences.handheldMode && visualFocus)
                     ToolTip.text: qsTr("Prevents the screensaver from starting or the display from going to sleep while streaming.")
                 }
             }
@@ -1335,7 +1438,7 @@ Flickable {
 
                     ToolTip.delay: 1000
                     ToolTip.timeout: 10000
-                    ToolTip.visible: hovered
+                    ToolTip.visible: hovered || (StreamingPreferences.handheldMode && visualFocus)
                     ToolTip.text: qsTr("This enables seamless mouse control without capturing the client's mouse cursor. It is ideal for remote desktop usage but will not work in most games.") + " " +
                                   qsTr("You can toggle this while streaming using Ctrl+Alt+Shift+M.") + "\n\n" +
                                   qsTr("NOTE: Due to a bug in GeForce Experience, this option may not work properly if your host PC has multiple monitors.")
@@ -1355,7 +1458,7 @@ Flickable {
 
                         ToolTip.delay: 1000
                         ToolTip.timeout: 10000
-                        ToolTip.visible: hovered
+                        ToolTip.visible: hovered || (StreamingPreferences.handheldMode && visualFocus)
                         ToolTip.text: qsTr("This enables the capture of system-wide keyboard shortcuts like Alt+Tab that would normally be handled by the client OS while streaming.") + "\n\n" +
                                       qsTr("NOTE: Certain keyboard shortcuts like Ctrl+Alt+Del on Windows cannot be intercepted by any application, including Moonlight.")
                     }
@@ -1433,7 +1536,7 @@ Flickable {
 
                     ToolTip.delay: 1000
                     ToolTip.timeout: 5000
-                    ToolTip.visible: hovered
+                    ToolTip.visible: hovered || (StreamingPreferences.handheldMode && visualFocus)
                     ToolTip.text: qsTr("When checked, the touchscreen acts like a trackpad. When unchecked, the touchscreen will directly control the mouse pointer.")
                 }
 
@@ -1486,7 +1589,7 @@ Flickable {
 
                     ToolTip.delay: 1000
                     ToolTip.timeout: 5000
-                    ToolTip.visible: hovered
+                    ToolTip.visible: hovered || (StreamingPreferences.handheldMode && visualFocus)
                     ToolTip.text: qsTr("This switches gamepads into a Nintendo-style button layout")
                 }
 
@@ -1502,7 +1605,7 @@ Flickable {
 
                     ToolTip.delay: 1000
                     ToolTip.timeout: 5000
-                    ToolTip.visible: hovered
+                    ToolTip.visible: hovered || (StreamingPreferences.handheldMode && visualFocus)
                     ToolTip.text: qsTr("Forces a single gamepad to always stay connected to the host, even if no gamepads are actually connected to this PC.") + " " +
                                   qsTr("Only enable this option when streaming a game that doesn't support gamepads being connected after startup.")
                 }
@@ -1532,7 +1635,7 @@ Flickable {
 
                     ToolTip.delay: 1000
                     ToolTip.timeout: 5000
-                    ToolTip.visible: hovered
+                    ToolTip.visible: hovered || (StreamingPreferences.handheldMode && visualFocus)
                     ToolTip.text: qsTr("Allows Moonlight to capture gamepad inputs even if it's not the current window in focus")
                 }
             }
@@ -1730,7 +1833,7 @@ Flickable {
 
                     ToolTip.delay: 1000
                     ToolTip.timeout: 5000
-                    ToolTip.visible: hovered
+                    ToolTip.visible: hovered || (StreamingPreferences.handheldMode && visualFocus)
                     ToolTip.text: enabled ?
                                       qsTr("Good for streaming desktop and text-heavy games, but not recommended for fast-paced games.")
                                     :
@@ -1759,7 +1862,7 @@ Flickable {
 
                     ToolTip.delay: 1000
                     ToolTip.timeout: 5000
-                    ToolTip.visible: hovered
+                    ToolTip.visible: hovered || (StreamingPreferences.handheldMode && visualFocus)
                     ToolTip.text: qsTr("This unlocks extremely high video bitrates for use with Sunshine hosts. It should only be used when streaming over an Ethernet LAN connection.")
                 }
 
@@ -1807,7 +1910,7 @@ Flickable {
 
                     ToolTip.delay: 1000
                     ToolTip.timeout: 5000
-                    ToolTip.visible: hovered
+                    ToolTip.visible: hovered || (StreamingPreferences.handheldMode && visualFocus)
                     ToolTip.text: qsTr("Display real-time stream performance information while streaming.") + "\n\n" +
                                   qsTr("You can toggle it at any time while streaming using Ctrl+Alt+Shift+S or Select+L1+R1+X.") + "\n\n" +
                                   qsTr("The performance overlay is not supported on Steam Link or Raspberry Pi.")

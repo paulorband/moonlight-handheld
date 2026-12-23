@@ -1,6 +1,8 @@
 #include <QtGlobal>
 #include <QDir>
 #include <QFile>
+#include <QSettings>
+#include <QStringList>
 
 #include <string.h>
 
@@ -308,4 +310,46 @@ QString WMUtils::getDrmCardOverride()
 #endif
 
     return QString();
+}
+
+bool WMUtils::isHandheldDevice()
+{
+    static const bool isHandheld = []() {
+        QStringList identifiers;
+
+#if defined(Q_OS_WIN32)
+        QSettings bios("HKEY_LOCAL_MACHINE\\HARDWARE\\DESCRIPTION\\System\\BIOS", QSettings::NativeFormat);
+        identifiers << bios.value("SystemProductName").toString()
+                    << bios.value("SystemVersion").toString()
+                    << bios.value("SystemFamily").toString();
+#elif defined(Q_OS_LINUX)
+        for (const char* name : {"product_name", "product_version", "product_family"}) {
+            QFile file(QString("/sys/class/dmi/id/%1").arg(name));
+            if (file.open(QFile::ReadOnly)) {
+                identifiers << QString::fromUtf8(file.readAll()).trimmed();
+            }
+        }
+#endif
+
+        // Handhelds that aren't listed can still use handheld mode by enabling it in settings
+        static const char* const knownHandhelds[] = {
+            "ROG Ally",
+            "ROG Xbox Ally",
+            "Legion Go",
+            "Claw",         // MSI Claw
+            "Jupiter",      // Steam Deck LCD
+            "Galileo",      // Steam Deck OLED
+            "ONEXPLAYER",
+        };
+        for (const QString& identifier : std::as_const(identifiers)) {
+            for (const char* handheld : knownHandhelds) {
+                if (identifier.contains(QLatin1String(handheld), Qt::CaseInsensitive)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }();
+
+    return isHandheld;
 }

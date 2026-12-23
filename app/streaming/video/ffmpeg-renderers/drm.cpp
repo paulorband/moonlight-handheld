@@ -1585,6 +1585,11 @@ void DrmRenderer::notifyOverlayUpdated(Overlay::OverlayType type)
             overlayRect.x = 0;
             overlayRect.y = 0;
         }
+        else if (type == Overlay::OverlayMenu) {
+            // Bottom center
+            overlayRect.x = (m_OutputRect.w - newSurface->w) / 2;
+            overlayRect.y = m_OutputRect.h - newSurface->h;
+        }
 
         overlayRect.w = newSurface->w;
         overlayRect.h = newSurface->h;

@@ -18,6 +18,7 @@ namespace WMUtils {
     bool hasDisplayUsableBounds();
     QString getDrmCardOverride();
     bool isGpuSlow();
+    bool isHandheldDevice();
 }
 
 namespace Utils {

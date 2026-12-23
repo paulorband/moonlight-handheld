@@ -110,6 +110,24 @@ void OverlayManager::setOverlayState(OverlayType type, bool enabled)
     }
 }
 
+void OverlayManager::setOverlaySurface(OverlayType type, SDL_Surface* surface)
+{
+    // Takes ownership of an ARGB8888 surface to display as-is, or hides the overlay if null.
+    QReadLocker lock(&m_OverlayRendererLock);
+
+    m_Overlays[type].enabled = surface != nullptr;
+
+    SDL_Surface* oldSurface = (SDL_Surface*)SDL_AtomicSetPtr((void**)&m_Overlays[type].surface, surface);
+
+    if (m_Renderer != nullptr) {
+        m_Renderer->notifyOverlayUpdated(type);
+    }
+
+    if (oldSurface != nullptr) {
+        SDL_FreeSurface(oldSurface);
+    }
+}
+
 SDL_Color OverlayManager::getOverlayColor(OverlayType type)
 {
     return m_Overlays[type].color;

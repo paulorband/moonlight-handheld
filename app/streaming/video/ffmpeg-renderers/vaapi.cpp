@@ -775,6 +775,11 @@ void VAAPIRenderer::notifyOverlayUpdated(Overlay::OverlayType type)
             overlayRect.x = 0;
             overlayRect.y = 0;
         }
+        else if (type == Overlay::OverlayMenu) {
+            // Bottom center (horizontal position is computed at render time)
+            overlayRect.x = 0;
+            overlayRect.y = -newSurface->h;
+        }
 
         overlayRect.w = newSurface->w;
         overlayRect.h = newSurface->h;
@@ -859,6 +864,10 @@ VAAPIRenderer::renderFrame(AVFrame* frame)
             }
 
             SDL_Rect overlayRect = m_OverlayRect[type];
+
+            if (type == Overlay::OverlayMenu) {
+                overlayRect.x = SDL_max(0, ((int)windowWidth - overlayRect.w) / 2);
+            }
 
             // Negative values are relative to the other side of the window
             if (overlayRect.x < 0) {

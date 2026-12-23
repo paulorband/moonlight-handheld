@@ -1,4 +1,5 @@
 #include "input.h"
+#include "quickmenu.h"
 
 #include <Limelight.h>
 #include "SDL_compat.h"
@@ -59,6 +60,12 @@ void SdlInputHandler::handleMouseButtonEvent(SDL_MouseButtonEvent* event)
     }
     else if (m_AbsoluteMouseMode && !isMouseInVideoRegion(event->x, event->y) && event->state == SDL_PRESSED) {
         // Ignore button presses outside the video region, but allow button releases
+        return;
+    }
+
+    if (event->state == SDL_PRESSED && m_QuickMenu &&
+            m_QuickMenu->isOpen() && !m_QuickMenu->isKeyboardOpen()) {
+        // Don't click on things behind the menu
         return;
     }
 
@@ -195,6 +202,11 @@ void SdlInputHandler::handleMouseWheelEvent(SDL_MouseWheelEvent* event)
     }
     else if (event->which == SDL_TOUCH_MOUSEID) {
         // Ignore synthetic mouse events
+        return;
+    }
+
+    if (m_QuickMenu && m_QuickMenu->isOpen() && !m_QuickMenu->isKeyboardOpen()) {
+        // Don't scroll things behind the menu
         return;
     }
 

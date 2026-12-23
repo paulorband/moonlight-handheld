@@ -3,6 +3,7 @@ import QtQuick.Controls 2.2
 import QtQuick.Window 2.2
 
 import SdlGamepadKeyNavigation 1.0
+import StreamingPreferences 1.0
 import Session 1.0
 import SystemProperties 1.0
 
@@ -69,6 +70,12 @@ Item {
         // Re-enable GUI gamepad usage now
         SdlGamepadKeyNavigation.enable()
 
+        // Offer to reconnect if we lost the connection to a running stream
+        var reconnectSession = null
+        if (StreamingPreferences.handheldMode && !quitAfter && streamSegueErrorDialog.text) {
+            reconnectSession = session.createReconnectSession()
+        }
+
         // Pop the StreamSegue off the stack if this is a GUI-based app launch
         if (!quitAfter) {
             stackView.pop()
@@ -86,7 +93,14 @@ Item {
             // the Qt UI is visible again to prevent losing
             // focus on the dialog which would impact gamepad
             // users.
-            if (streamSegueErrorDialog.text) {
+            if (reconnectSession) {
+                reconnectDialog.errorText = streamSegueErrorDialog.text
+                reconnectDialog.appName = appName
+                reconnectDialog.session = reconnectSession
+                streamSegueErrorDialog.text = ""
+                reconnectDialog.open()
+            }
+            else if (streamSegueErrorDialog.text) {
                 streamSegueErrorDialog.quitAfter = quitAfter
                 streamSegueErrorDialog.open()
             }
@@ -154,8 +168,13 @@ Item {
             // in the hintText control itself to synchronize
             // with Session.exec() which requires no concurrent
             // gamepad usage.
-            hintText.text = qsTr("Tip:") + " " + qsTr("Press %1 to disconnect your session").arg(SdlGamepadKeyNavigation.getConnectedGamepads() > 0 ?
-                                                  qsTr("Start+Select+L1+R1") : qsTr("Ctrl+Alt+Shift+Q"))
+            if (StreamingPreferences.handheldMode && SystemProperties.supportsQuickMenu) {
+                hintText.text = qsTr("Tip:") + " " + qsTr("Hold the View (Select) button or tap the screen with three fingers to open the quick menu")
+            }
+            else {
+                hintText.text = qsTr("Tip:") + " " + qsTr("Press %1 to disconnect your session").arg(SdlGamepadKeyNavigation.getConnectedGamepads() > 0 ?
+                                                      qsTr("Start+Select+L1+R1") : qsTr("Ctrl+Alt+Shift+Q"))
+            }
 
             // Stop GUI gamepad usage now
             SdlGamepadKeyNavigation.disable()

@@ -382,6 +382,7 @@ CenteredGridView {
         onOpened: {
             // Force keyboard focus on the textbox so keyboard navigation works
             editText.forceActiveFocus()
+            onScreenKeyboard.edit(editText, renamePcDialog.accept)
         }
 
         onClosed: {

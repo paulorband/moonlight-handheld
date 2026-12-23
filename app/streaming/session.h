@@ -127,6 +127,15 @@ public:
 
     void setShouldExit(bool quitHostApp = false);
 
+    // Quits the host app after this session, without changing the user's preferences
+    void setQuitHostApp()
+    {
+        m_QuitHostApp = true;
+    }
+
+    // Returns a new session for the same app if this one lost its connection, or null
+    Q_INVOKABLE Session* createReconnectSession();
+
 signals:
     void stageStarting(QString stage);
 
@@ -265,6 +274,8 @@ private:
     int m_FlushingWindowEventsRef;
     QStringList m_LaunchWarnings;
     bool m_ShouldExit;
+    bool m_QuitHostApp;
+    bool m_StreamStarted;
 
     bool m_AsyncConnectionSuccess;
     int m_PortTestResults;

@@ -628,6 +628,11 @@ public:
                     renderRect.x = 0;
                     renderRect.y = m_LastDrawableHeight - overlayTexture.height;
                 }
+                else if (i == Overlay::OverlayMenu) {
+                    // Bottom center
+                    renderRect.x = (m_LastDrawableWidth - (int)overlayTexture.width) / 2;
+                    renderRect.y = 0;
+                }
 
                 renderRect.w = overlayTexture.width;
                 renderRect.h = overlayTexture.height;

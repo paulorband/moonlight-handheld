@@ -1,4 +1,5 @@
 #include "session.h"
+#include "input/quickmenu.h"
 #include "settings/streamingpreferences.h"
 #include "streaming/streamutils.h"
 #include "backend/richpresencemanager.h"
@@ -600,6 +601,8 @@ Session::Session(QSharedPointer<NvComputer> computer, NvApp& app, StreamingPrefe
       m_MouseEmulationRefCount(0),
       m_FlushingWindowEventsRef(0),
       m_ShouldExit(false),
+      m_QuitHostApp(false),
+      m_StreamStarted(false),
       m_AsyncConnectionSuccess(false),
       m_PortTestResults(0),
       m_OpusDecoder(nullptr),
@@ -1307,7 +1310,7 @@ private:
         // Only quit the running app if our session terminated gracefully
         bool shouldQuit =
                 !m_Session->m_UnexpectedTermination &&
-                m_Session->m_Preferences->quitAppAfter;
+                (m_Session->m_Preferences->quitAppAfter || m_Session->m_QuitHostApp);
 
         // The video decoder must already be destroyed, since it could
         // try to interact with APIs that can only be called between
@@ -1835,6 +1838,21 @@ void Session::setShouldExit(bool quitHostApp)
     m_ShouldExit = true;
 }
 
+Session* Session::createReconnectSession()
+{
+    // Only useful if we lost the connection to a stream that was running
+    if (!m_StreamStarted || !m_UnexpectedTermination) {
+        return nullptr;
+    }
+
+    auto session = new Session(m_Computer, m_App, m_Preferences);
+
+    // Allow further attempts if this one fails, since the network
+    // may take a while to come back after waking from sleep.
+    session->m_StreamStarted = true;
+    return session;
+}
+
 void Session::start()
 {
     // Wait for any old session to finish cleanup
@@ -2079,6 +2097,7 @@ void Session::exec()
     // unless it comes from the connection termination callback where
     // (m_UnexpectedTermination is set back to true).
     m_UnexpectedTermination = false;
+    m_StreamStarted = true;
 
     // Start rich presence to indicate we're in game
     RichPresenceManager presence(*m_Preferences, m_App.name);
@@ -2170,6 +2189,9 @@ void Session::exec()
                 break;
             case SDL_CODE_MOUSE_EMULATION_TICK:
                 m_InputHandler->handleMouseEmulationTick((int)(uintptr_t)event.user.data1);
+                break;
+            case SDL_CODE_QUICK_MENU_TICK:
+                m_InputHandler->handleQuickMenuTick();
                 break;
             default:
                 SDL_assert(false);
@@ -2286,6 +2308,9 @@ void Session::exec()
                         updateOptimalWindowDisplayMode();
                     }
 
+                    // The quick menu is laid out for the size of the window
+                    m_InputHandler->redrawQuickMenu();
+
                     break;
                 }
             }
@@ -2378,6 +2403,9 @@ void Session::exec()
             m_InputHandler->updatePointerRegionLock();
 
             SDL_UnlockMutex(m_DecoderLock);
+
+            // The new renderer doesn't have the contents of the overlay
+            m_InputHandler->redrawQuickMenu();
             break;
 
         case SDL_KEYUP:
@@ -2454,6 +2482,8 @@ DispatchDeferredCleanup:
     if (QGuiApplication::platformName() == "eglfs") {
         QGuiApplication::restoreOverrideCursor();
     }
+
+    m_InputHandler->closeQuickMenu();
 
     // Raise any keys and emulated mouse buttons that are still down
     m_InputHandler->raiseAllKeys();

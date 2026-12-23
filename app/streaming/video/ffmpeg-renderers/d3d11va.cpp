@@ -1236,6 +1236,11 @@ bool D3D11VARenderer::createOverlayVertexBuffer(Overlay::OverlayType type, int w
         renderRect.x = 0;
         renderRect.y = m_DisplayHeight - height;
     }
+    else if (type == Overlay::OverlayMenu) {
+        // Bottom center
+        renderRect.x = (m_DisplayWidth - width) / 2;
+        renderRect.y = 0;
+    }
 
     renderRect.w = width;
     renderRect.h = height;

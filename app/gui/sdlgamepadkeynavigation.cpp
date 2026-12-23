@@ -186,6 +186,16 @@ void SdlGamepadKeyNavigation::onPollingTimerFired()
                 // by the control in focus.
                 key = Qt::Key_Hangup;
                 break;
+            case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:
+                if (m_Prefs->handheldMode) {
+                    key = Qt::Key_PageUp;
+                }
+                break;
+            case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER:
+                if (m_Prefs->handheldMode) {
+                    key = Qt::Key_PageDown;
+                }
+                break;
             default:
                 break;
             }
@@ -342,6 +352,11 @@ void SdlGamepadKeyNavigation::pumpGamepadEvents()
 void SdlGamepadKeyNavigation::setUiNavMode(bool uiNavMode)
 {
     m_UiNavMode = uiNavMode;
+}
+
+bool SdlGamepadKeyNavigation::getUiNavMode()
+{
+    return m_UiNavMode;
 }
 
 int SdlGamepadKeyNavigation::getConnectedGamepads()

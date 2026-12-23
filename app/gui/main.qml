@@ -473,6 +473,51 @@ ApplicationWindow {
         }
     }
 
+    // Shows what the gamepad buttons do in handheld mode
+    footer: Rectangle {
+        id: hintBar
+        visible: StreamingPreferences.handheldMode && toolBar.visible
+        height: visible ? 40 : 0
+        color: "#202020"
+
+        Row {
+            anchors.centerIn: parent
+            spacing: 28
+
+            GamepadHint {
+                button: "A"
+                text: qsTr("Select")
+            }
+
+            GamepadHint {
+                button: "B"
+                text: stackView.depth > 1 ? qsTr("Back") : qsTr("Quit")
+            }
+
+            GamepadHint {
+                button: "X"
+                text: qsTr("Options")
+                visible: !(stackView.currentItem instanceof SettingsView)
+            }
+
+            GamepadHint {
+                button: "Y"
+                text: qsTr("Settings")
+                visible: !(stackView.currentItem instanceof SettingsView)
+            }
+
+            GamepadHint {
+                button: "LB/RB"
+                text: qsTr("Section")
+                visible: stackView.currentItem instanceof SettingsView
+            }
+        }
+    }
+
+    OnScreenKeyboard {
+        id: onScreenKeyboard
+    }
+
     ErrorMessageDialog {
         id: noHwDecoderDialog
         text: qsTr("No functioning hardware accelerated video decoder was detected by Moonlight. " +
@@ -531,6 +576,31 @@ ApplicationWindow {
         }
     }
 
+    // Displayed instead of streamSegueErrorDialog in handheld mode when we lose the
+    // connection to a running stream, which happens each time a handheld goes to sleep.
+    NavigableMessageDialog {
+        id: reconnectDialog
+
+        property string errorText
+        property string appName
+        property var session: null
+
+        standardButtons: Dialog.Yes | Dialog.No
+        text: errorText + "\n\n" + qsTr("Do you want to reconnect to %1?").arg(appName)
+
+        onAccepted: {
+            var component = Qt.createComponent("StreamSegue.qml")
+            stackView.push(component, {
+                               "appName": appName,
+                               "session": session,
+                               "isResume": true
+                           })
+            session = null
+        }
+
+        onRejected: session = null
+    }
+
     NavigableDialog {
         id: addPcDialog
         property string label: qsTr("Enter the IP address of your host PC:")
@@ -540,6 +610,7 @@ ApplicationWindow {
         onOpened: {
             // Force keyboard focus on the textbox so keyboard navigation works
             editText.forceActiveFocus()
+            onScreenKeyboard.edit(editText, addPcDialog.accept)
         }
 
         onClosed: {

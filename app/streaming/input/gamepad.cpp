@@ -1,4 +1,5 @@
 #include "streaming/session.h"
+#include "quickmenu.h"
 
 #include <Limelight.h>
 #include "SDL_compat.h"
@@ -13,6 +14,9 @@
 
 // How long the Start button must be pressed to toggle mouse emulation
 #define MOUSE_EMULATION_LONG_PRESS_TIME 750
+
+// How long the Back button must be pressed to open the quick menu
+#define QUICK_MENU_LONG_PRESS_TIME 600
 
 // How long between polling the gamepad to send virtual mouse input
 #define MOUSE_EMULATION_POLLING_INTERVAL 50
@@ -125,6 +129,11 @@ void SdlInputHandler::sendGamepadState(GamepadState* state)
 {
     SDL_assert(m_GamepadMask == 0x1 || m_MultiController);
 
+    if (m_QuickMenu && m_QuickMenu->isOpen()) {
+        // The quick menu is using the gamepad
+        return;
+    }
+
     int buttons = 0;
     unsigned char lt = 0;
     unsigned char rt = 0;
@@ -233,7 +242,8 @@ void SdlInputHandler::handleMouseEmulationTick(int slot)
     }
 
     GamepadState* gamepad = &m_GamepadState[slot];
-    if (gamepad->controller == nullptr || gamepad->mouseEmulationTimer == 0) {
+    if (gamepad->controller == nullptr || gamepad->mouseEmulationTimer == 0 ||
+            (m_QuickMenu && m_QuickMenu->isOpen())) {
         return;
     }
 
@@ -349,9 +359,96 @@ void SdlInputHandler::handleControllerAxisEvent(SDL_ControllerAxisEvent* event)
         SDL_PeepEvents(&nextEvent, 1, SDL_GETEVENT, SDL_FIRSTEVENT, SDL_LASTEVENT);
     }
 
+    if (m_QuickMenu && m_QuickMenu->isOpen()) {
+        m_QuickMenu->handleAxes(state->lsX, state->lsY, state->lt, state->rt);
+        return;
+    }
+
     // Only send the gamepad state to the host if it's not in mouse emulation mode
     if (state->mouseEmulationTimer == 0 && dirty) {
         sendGamepadState(state);
+    }
+}
+
+void SdlInputHandler::setMouseEmulationActive(GamepadState* state, bool active)
+{
+    if (active == (state->mouseEmulationTimer != 0)) {
+        return;
+    }
+
+    if (!active) {
+        releaseEmulatedMouseButtons(state);
+        SDL_RemoveTimer(state->mouseEmulationTimer);
+        state->mouseEmulationTimer = 0;
+
+        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+                    "Mouse emulation deactivated");
+        Session::get()->notifyMouseEmulationMode(false);
+    }
+    else {
+        void* slotParam = (void*)(uintptr_t)(state - m_GamepadState);
+        state->mouseEmulationTimer = SDL_AddTimer(MOUSE_EMULATION_POLLING_INTERVAL, SdlInputHandler::mouseEmulationTimerCallback, slotParam);
+
+        // Send a neutral state for this gamepad before suppressing updates
+        sendGamepadState(state);
+
+        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+                    "Mouse emulation active");
+        Session::get()->notifyMouseEmulationMode(true);
+    }
+}
+
+bool SdlInputHandler::hasGamepad()
+{
+    for (int i = 0; i < MAX_GAMEPADS; i++) {
+        if (m_GamepadState[i].controller != nullptr) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool SdlInputHandler::isGamepadMouseActive()
+{
+    for (int i = 0; i < MAX_GAMEPADS; i++) {
+        if (m_GamepadState[i].controller != nullptr && m_GamepadState[i].mouseEmulationTimer != 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void SdlInputHandler::toggleGamepadMouse()
+{
+    bool active = !isGamepadMouseActive();
+    for (int i = 0; i < MAX_GAMEPADS; i++) {
+        if (m_GamepadState[i].controller != nullptr) {
+            setMouseEmulationActive(&m_GamepadState[i], active);
+        }
+    }
+}
+
+void SdlInputHandler::handleQuickMenuTick()
+{
+    if (!m_QuickMenu) {
+        return;
+    }
+
+    // Open the menu if Back is being held by itself
+    bool waitingForHold = false;
+    for (int i = 0; i < MAX_GAMEPADS; i++) {
+        GamepadState* state = &m_GamepadState[i];
+        if (state->controller != nullptr && state->backHoldStartTime != 0) {
+            if (SDL_TICKS_PASSED(SDL_GetTicks(), state->backHoldStartTime + QUICK_MENU_LONG_PRESS_TIME)) {
+                openQuickMenu();
+                break;
+            }
+            waitingForHold = true;
+        }
+    }
+
+    if (!m_QuickMenu->tick() && !waitingForHold) {
+        m_QuickMenu->stopTimer();
     }
 }
 
@@ -386,6 +483,14 @@ void SdlInputHandler::handleControllerButtonEvent(SDL_ControllerButtonEvent* eve
         }
     }
 
+    if (m_QuickMenu && m_QuickMenu->isOpen()) {
+        m_QuickMenu->handleButton(event->button, event->state == SDL_PRESSED);
+        return;
+    }
+
+    // Buttons used in the quick menu may be released after it closes
+    bool wasDown = (state->buttons & k_ButtonMap[event->button]) != 0;
+
     if (event->state == SDL_PRESSED) {
         state->buttons |= k_ButtonMap[event->button];
 
@@ -416,26 +521,12 @@ void SdlInputHandler::handleControllerButtonEvent(SDL_ControllerButtonEvent* eve
         state->buttons &= ~k_ButtonMap[event->button];
 
         if (event->button == SDL_CONTROLLER_BUTTON_START) {
-            if (SDL_GetTicks() - state->lastStartDownTime > MOUSE_EMULATION_LONG_PRESS_TIME) {
+            if (wasDown && SDL_GetTicks() - state->lastStartDownTime > MOUSE_EMULATION_LONG_PRESS_TIME) {
                 if (state->mouseEmulationTimer != 0) {
-                    releaseEmulatedMouseButtons(state);
-                    SDL_RemoveTimer(state->mouseEmulationTimer);
-                    state->mouseEmulationTimer = 0;
-
-                    SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
-                                "Mouse emulation deactivated");
-                    Session::get()->notifyMouseEmulationMode(false);
+                    setMouseEmulationActive(state, false);
                 }
                 else if (m_GamepadMouse) {
-                    void* slotParam = (void*)(uintptr_t)(state - m_GamepadState);
-                    state->mouseEmulationTimer = SDL_AddTimer(MOUSE_EMULATION_POLLING_INTERVAL, SdlInputHandler::mouseEmulationTimerCallback, slotParam);
-
-                    // Send a neutral state for this gamepad before suppressing updates
-                    sendGamepadState(state);
-
-                    SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
-                                "Mouse emulation active");
-                    Session::get()->notifyMouseEmulationMode(true);
+                    setMouseEmulationActive(state, true);
                 }
             }
         }
@@ -445,6 +536,17 @@ void SdlInputHandler::handleControllerButtonEvent(SDL_ControllerButtonEvent* eve
                 state->emulatedMouseButtons &= ~(1U << emulatedButton);
                 LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, emulatedButton);
             }
+        }
+    }
+
+    if (m_QuickMenu) {
+        if (event->button == SDL_CONTROLLER_BUTTON_BACK && state->buttons == BACK_FLAG) {
+            state->backHoldStartTime = qMax(SDL_GetTicks(), (Uint32)1);
+            m_QuickMenu->ensureTimer();
+        }
+        else {
+            // Released, or used in combination with another button
+            state->backHoldStartTime = 0;
         }
     }
 

@@ -444,6 +444,11 @@ void VDPAURenderer::notifyOverlayUpdated(Overlay::OverlayType type)
             overlayRect.x0 = 0;
             overlayRect.y0 = 0;
         }
+        else if (type == Overlay::OverlayMenu) {
+            // Bottom center
+            overlayRect.x0 = (m_DisplayWidth - newSurface->w) / 2;
+            overlayRect.y0 = m_DisplayHeight - newSurface->h;
+        }
 
         overlayRect.x1 = overlayRect.x0 + newSurface->w;
         overlayRect.y1 = overlayRect.y0 + newSurface->h;

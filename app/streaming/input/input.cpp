@@ -1,6 +1,7 @@
 #include <Limelight.h>
 #include "SDL_compat.h"
 #include "streaming/session.h"
+#include "quickmenu.h"
 #include "settings/mappingmanager.h"
 #include "path.h"
 #include "utils.h"
@@ -133,6 +134,15 @@ SdlInputHandler::SdlInputHandler(StreamingPreferences& prefs, int streamWidth, i
     m_SpecialKeyCombos[KeyComboToggleKeyboardGrab].keyCode = SDLK_k;
     m_SpecialKeyCombos[KeyComboToggleKeyboardGrab].scanCode = SDL_SCANCODE_K;
     m_SpecialKeyCombos[KeyComboToggleKeyboardGrab].enabled = WMUtils::isRunningDesktopEnvironment();
+
+    if (isQuickMenuSupported() && prefs.handheldMode) {
+        m_QuickMenu.reset(new QuickMenu(*this));
+    }
+
+    m_SpecialKeyCombos[KeyComboToggleQuickMenu].keyCombo = KeyComboToggleQuickMenu;
+    m_SpecialKeyCombos[KeyComboToggleQuickMenu].keyCode = SDLK_o;
+    m_SpecialKeyCombos[KeyComboToggleQuickMenu].scanCode = SDL_SCANCODE_O;
+    m_SpecialKeyCombos[KeyComboToggleQuickMenu].enabled = !m_QuickMenu.isNull();
 
     m_OldIgnoreDevices = SDL_GetHint(SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES);
     m_OldIgnoreDevicesExcept = SDL_GetHint(SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT);
@@ -428,10 +438,137 @@ void SdlInputHandler::handleTouchFingerEvent(SDL_TouchFingerEvent* event)
     return;
 #endif
 
+    if (handleQuickMenuFingerEvent(event)) {
+        return;
+    }
+
     if (m_AbsoluteTouchMode) {
         handleAbsoluteFingerEvent(event);
     }
     else {
         handleRelativeFingerEvent(event);
     }
+}
+
+bool SdlInputHandler::handleQuickMenuFingerEvent(SDL_TouchFingerEvent* event)
+{
+    if (!m_QuickMenu) {
+        return false;
+    }
+
+    if (m_QuickMenu->handleFinger(event)) {
+        return true;
+    }
+
+    // Tapping with three fingers opens the menu
+    if (event->type == SDL_FINGERDOWN && !m_QuickMenu->isOpen() &&
+            SDL_GetNumTouchFingers(event->touchId) == 3) {
+        cancelActiveTouches();
+
+        for (int i = 0; i < 3; i++) {
+            SDL_Finger* finger = SDL_GetTouchFinger(event->touchId, i);
+            if (finger != nullptr) {
+                m_QuickMenu->swallowFinger(finger->id);
+            }
+        }
+        m_QuickMenu->swallowFinger(event->fingerId);
+
+        openQuickMenu();
+        return true;
+    }
+
+    return false;
+}
+
+void SdlInputHandler::cancelActiveTouches()
+{
+    // Cancel touches that were passed through to the host
+    if (m_AbsoluteTouchMode && (LiGetHostFeatureFlags() & LI_FF_PEN_TOUCH_EVENTS)) {
+        LiSendTouchEvent(LI_TOUCH_EVENT_CANCEL_ALL, 0, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, LI_ROT_UNKNOWN);
+    }
+
+    // Cancel gestures that emulate a mouse
+    SDL_RemoveTimer(m_LongPressTimer);
+    m_LongPressTimer = 0;
+    SDL_RemoveTimer(m_DragTimer);
+    m_DragTimer = 0;
+    m_DragButton = 0;
+    m_NumFingersDown = 0;
+    SDL_zero(m_TouchDownEvent);
+    LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, BUTTON_LEFT);
+    LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, BUTTON_RIGHT);
+}
+
+void SdlInputHandler::openQuickMenu()
+{
+    if (!m_QuickMenu || m_QuickMenu->isOpen()) {
+        return;
+    }
+
+    // Leave the host in a neutral state, since it won't get input while the menu is open.
+    // This must be done before opening the menu, because that suppresses gamepad updates.
+    raiseAllKeys();
+    releaseAllEmulatedMouseButtons();
+    for (int i = 0; i < MAX_GAMEPADS; i++) {
+        GamepadState* state = &m_GamepadState[i];
+        if (state->controller != nullptr) {
+            state->buttons = 0;
+            state->backHoldStartTime = 0;
+            state->lt = state->rt = 0;
+            state->lsX = state->lsY = state->rsX = state->rsY = 0;
+            if (state->mouseEmulationTimer == 0) {
+                sendGamepadState(state);
+            }
+        }
+    }
+
+    m_QuickMenu->open();
+}
+
+void SdlInputHandler::closeQuickMenu()
+{
+    if (m_QuickMenu) {
+        m_QuickMenu->close();
+        m_QuickMenu->releaseKeys();
+        m_QuickMenu->stopTimer();
+    }
+}
+
+void SdlInputHandler::notifyQuickMenuClosed()
+{
+    // Resume with the current stick and trigger positions. Buttons that
+    // are still held won't reach the host until they're pressed again.
+    for (int i = 0; i < MAX_GAMEPADS; i++) {
+        if (m_GamepadState[i].controller != nullptr && m_GamepadState[i].mouseEmulationTimer == 0) {
+            sendGamepadState(&m_GamepadState[i]);
+        }
+    }
+}
+
+void SdlInputHandler::redrawQuickMenu()
+{
+    if (m_QuickMenu) {
+        m_QuickMenu->redraw();
+    }
+}
+
+void SdlInputHandler::toggleTouchMode()
+{
+    cancelActiveTouches();
+    m_AbsoluteTouchMode = !m_AbsoluteTouchMode;
+}
+
+void SdlInputHandler::pasteClipboard()
+{
+    performSpecialKeyCombo(KeyComboPasteText);
+}
+
+bool SdlInputHandler::canMinimize()
+{
+    return m_SpecialKeyCombos[KeyComboToggleMinimize].enabled;
+}
+
+void SdlInputHandler::minimizeWindow()
+{
+    performSpecialKeyCombo(KeyComboToggleMinimize);
 }

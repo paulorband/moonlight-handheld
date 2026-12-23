@@ -4,6 +4,8 @@
 #include <QSettings>
 #include <QTranslator>
 #include <QCoreApplication>
+#include <QGuiApplication>
+#include <QScreen>
 #include <QLocale>
 #include <QReadWriteLock>
 #include <QtMath>
@@ -50,6 +52,7 @@
 #define SER_SWAPFACEBUTTONS "swapfacebuttons"
 #define SER_CAPTURESYSKEYS "capturesyskeys"
 #define SER_KEEPAWAKE "keepawake"
+#define SER_HANDHELDMODE "handheldmode"
 #define SER_LANGUAGE "language"
 #define SER_RENDERER "renderer"
 
@@ -122,9 +125,32 @@ void StreamingPreferences::reload()
     }
 #endif
 
-    width = settings.value(SER_WIDTH, 1920).toInt();
-    height = settings.value(SER_HEIGHT, 1080).toInt();
-    fps = settings.value(SER_FPS, 60).toInt();
+    int defaultWidth = 1920;
+    int defaultHeight = 1080;
+    int defaultFps = 60;
+    UIDisplayMode defaultUiDisplayMode = settings.value(SER_STARTWINDOWED, true).toBool() ? UIDisplayMode::UI_WINDOWED
+                                                                                         : UIDisplayMode::UI_MAXIMIZED;
+
+    // Handheld PCs start in handheld mode with settings that match their display.
+    // These are just defaults, so they never override settings that were saved.
+    bool isHandheld = WMUtils::isHandheldDevice();
+    handheldMode = settings.value(SER_HANDHELDMODE, isHandheld).toBool();
+    if (isHandheld && handheldMode) {
+        defaultUiDisplayMode = UIDisplayMode::UI_FULLSCREEN;
+
+        QScreen* screen = qobject_cast<QGuiApplication*>(QCoreApplication::instance()) ?
+                    QGuiApplication::primaryScreen() : nullptr;
+        if (screen != nullptr) {
+            // Video dimensions must be even
+            defaultWidth = qRound(screen->size().width() * screen->devicePixelRatio() / 2) * 2;
+            defaultHeight = qRound(screen->size().height() * screen->devicePixelRatio() / 2) * 2;
+            defaultFps = qBound(30, qRound(screen->refreshRate()), 120);
+        }
+    }
+
+    width = settings.value(SER_WIDTH, defaultWidth).toInt();
+    height = settings.value(SER_HEIGHT, defaultHeight).toInt();
+    fps = settings.value(SER_FPS, defaultFps).toInt();
     enableYUV444 = settings.value(SER_YUV444, false).toBool();
     bitrateKbps = settings.value(SER_BITRATE, getDefaultBitrate(width, height, fps, enableYUV444)).toInt();
     unlockBitrate = settings.value(SER_UNLOCK_BITRATE, false).toBool();
@@ -167,8 +193,7 @@ void StreamingPreferences::reload()
                                                         static_cast<int>(settings.value(SER_FULLSCREEN, true).toBool() ?
                                                                              recommendedFullScreenMode : WindowMode::WM_WINDOWED)).toInt());
     uiDisplayMode = static_cast<UIDisplayMode>(settings.value(SER_UIDISPLAYMODE,
-                                               static_cast<int>(settings.value(SER_STARTWINDOWED, true).toBool() ? UIDisplayMode::UI_WINDOWED
-                                                                                                                 : UIDisplayMode::UI_MAXIMIZED)).toInt());
+                                               static_cast<int>(defaultUiDisplayMode)).toInt());
     language = static_cast<Language>(settings.value(SER_LANGUAGE,
                                                     static_cast<int>(Language::LANG_AUTO)).toInt());
 
@@ -362,6 +387,7 @@ void StreamingPreferences::save()
     settings.setValue(SER_SWAPFACEBUTTONS, swapFaceButtons);
     settings.setValue(SER_CAPTURESYSKEYS, captureSysKeysMode);
     settings.setValue(SER_KEEPAWAKE, keepAwake);
+    settings.setValue(SER_HANDHELDMODE, handheldMode);
 }
 
 int StreamingPreferences::getDefaultBitrate(int width, int height, int fps, bool yuv444)
