@@ -9,6 +9,8 @@
 #include <QSet>
 #include <QStringList>
 
+#include "systemkeyboard.h"
+
 class QuickMenu;
 
 struct GamepadState {
@@ -25,6 +27,11 @@ struct GamepadState {
     SDL_TimerID mouseEmulationTimer;
     uint32_t lastStartDownTime;
     uint32_t emulatedMouseButtons;
+
+    // State of the desktop controls, which replace mouse emulation in handheld mode
+    uint32_t desktopInputs;
+    float desktopMouseX, desktopMouseY;
+    float desktopScrollX, desktopScrollY;
 
     // Non-zero while Back is the only button held, to open the quick menu
     uint32_t backHoldStartTime;
@@ -183,6 +190,7 @@ public:
     void redrawQuickMenu();
     void closeQuickMenu();
     void notifyQuickMenuClosed();
+    bool openSystemKeyboard();
     SDL_Window* getWindow() { return m_Window; }
     bool hasGamepad();
     bool isGamepadMouseActive();
@@ -219,6 +227,19 @@ private:
     void sendGamepadState(GamepadState* state);
 
     void setMouseEmulationActive(GamepadState* state, bool active);
+
+    void setDesktopInput(GamepadState* state, int input, bool down);
+
+    void releaseDesktopInputs(GamepadState* state);
+
+    void handleDesktopControlsTick(GamepadState* state);
+
+    void releaseEmulatedMouseButtons(GamepadState* state);
+
+    // Returns true if gamepad input is being used on this device
+    bool isGamepadInputSuppressed();
+
+    void neutralizeInput();
 
     void openQuickMenu();
 
@@ -304,6 +325,9 @@ private:
 
     // Only present in handheld mode
     QScopedPointer<QuickMenu> m_QuickMenu;
+    SystemKeyboard m_SystemKeyboard;
+
+    bool m_DesktopControls;
 
     static const int k_ButtonMap[];
 };

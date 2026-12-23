@@ -1415,6 +1415,10 @@
         <translation>Teclado</translation>
     </message>
     <message>
+        <source>Moonlight keyboard</source>
+        <translation>Teclado do Moonlight</translation>
+    </message>
+    <message>
         <source>Special keys</source>
         <translation>Teclas especiais</translation>
     </message>

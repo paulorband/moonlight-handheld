@@ -8,6 +8,46 @@
 
 #include <QtGlobal>
 
+#ifdef Q_OS_WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
+#if defined(Q_OS_WIN32) && !SDL_VERSION_ATLEAST(3, 0, 0)
+// The touch keyboard sends characters that don't have a key of their own in the current layout
+// (such as accented letters and emojis) as text, which SDL ignores unless text input is active.
+// We can't activate it, because all of the regular keys would generate text too.
+static void SDLCALL windowsMessageHook(void*, void*, unsigned int message, Uint64 wParam, Sint64)
+{
+    static bool isTextPacket = false;
+    static QString pendingText;
+
+    if (message == WM_KEYDOWN || message == WM_SYSKEYDOWN) {
+        isTextPacket = (wParam & 0xFFFF) == VK_PACKET;
+    }
+    else if (message == WM_CHAR && isTextPacket) {
+        QChar c((ushort)wParam);
+        if (c.isHighSurrogate()) {
+            // The other half comes in the next packet
+            pendingText = c;
+            return;
+        }
+
+        pendingText = c.isLowSurrogate() ? pendingText + c : QString(c);
+        if (!c.isLowSurrogate() || pendingText.size() == 2) {
+            QByteArray utf8 = pendingText.toUtf8();
+            LiSendUtf8TextEvent(utf8.constData(), (unsigned int)utf8.size());
+        }
+        pendingText.clear();
+    }
+}
+#endif
+
 SdlInputHandler::SdlInputHandler(StreamingPreferences& prefs, int streamWidth, int streamHeight)
     : m_Window(nullptr),
       m_MultiController(prefs.multiController),
@@ -139,6 +179,15 @@ SdlInputHandler::SdlInputHandler(StreamingPreferences& prefs, int streamWidth, i
         m_QuickMenu.reset(new QuickMenu(*this));
     }
 
+    // Match the desktop mode of the ROG Ally on handhelds
+    m_DesktopControls = prefs.handheldMode;
+
+#if defined(Q_OS_WIN32) && !SDL_VERSION_ATLEAST(3, 0, 0)
+    if (m_QuickMenu) {
+        SDL_SetWindowsMessageHook(windowsMessageHook, nullptr);
+    }
+#endif
+
     m_SpecialKeyCombos[KeyComboToggleQuickMenu].keyCombo = KeyComboToggleQuickMenu;
     m_SpecialKeyCombos[KeyComboToggleQuickMenu].keyCode = SDLK_o;
     m_SpecialKeyCombos[KeyComboToggleQuickMenu].scanCode = SDL_SCANCODE_O;
@@ -227,6 +276,12 @@ SdlInputHandler::SdlInputHandler(StreamingPreferences& prefs, int streamWidth, i
 
 SdlInputHandler::~SdlInputHandler()
 {
+#if defined(Q_OS_WIN32) && !SDL_VERSION_ATLEAST(3, 0, 0)
+    if (m_QuickMenu) {
+        SDL_SetWindowsMessageHook(nullptr, nullptr);
+    }
+#endif
+
     for (int i = 0; i < MAX_GAMEPADS; i++) {
         if (m_GamepadState[i].mouseEmulationTimer != 0) {
             Session::get()->notifyMouseEmulationMode(false);
@@ -499,14 +554,15 @@ void SdlInputHandler::cancelActiveTouches()
     LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, BUTTON_RIGHT);
 }
 
-void SdlInputHandler::openQuickMenu()
+bool SdlInputHandler::isGamepadInputSuppressed()
 {
-    if (!m_QuickMenu || m_QuickMenu->isOpen()) {
-        return;
-    }
+    return (m_QuickMenu && m_QuickMenu->isOpen()) || m_SystemKeyboard.isActive();
+}
 
-    // Leave the host in a neutral state, since it won't get input while the menu is open.
-    // This must be done before opening the menu, because that suppresses gamepad updates.
+void SdlInputHandler::neutralizeInput()
+{
+    // Leave the host in a neutral state, since it won't get gamepad input for a while.
+    // This must be done before anything that suppresses gamepad updates.
     raiseAllKeys();
     releaseAllEmulatedMouseButtons();
     for (int i = 0; i < MAX_GAMEPADS; i++) {
@@ -521,13 +577,35 @@ void SdlInputHandler::openQuickMenu()
             }
         }
     }
+}
 
+void SdlInputHandler::openQuickMenu()
+{
+    if (!m_QuickMenu || m_QuickMenu->isOpen()) {
+        return;
+    }
+
+    m_SystemKeyboard.hide();
+    neutralizeInput();
     m_QuickMenu->open();
+}
+
+bool SdlInputHandler::openSystemKeyboard()
+{
+    neutralizeInput();
+    if (!m_SystemKeyboard.show()) {
+        return false;
+    }
+
+    // Keep track of when it's closed
+    m_QuickMenu->ensureTimer();
+    return true;
 }
 
 void SdlInputHandler::closeQuickMenu()
 {
     if (m_QuickMenu) {
+        m_SystemKeyboard.hide();
         m_QuickMenu->close();
         m_QuickMenu->releaseKeys();
         m_QuickMenu->stopTimer();

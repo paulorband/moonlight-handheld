@@ -173,6 +173,10 @@ void QuickMenu::buildItems()
     case Page::Main:
         m_Items.append({tr("Keyboard"), "", Action::Keyboard, {}, false});
         m_Items.append({tr("Special keys"), "", Action::SpecialKeys, {}, false});
+        if (SystemKeyboard::isSupported()) {
+            // Doesn't depend on Windows being able to show its own
+            m_Items.append({tr("Moonlight keyboard"), "", Action::BuiltInKeyboard, {}, false});
+        }
         if (m_Input.hasGamepad()) {
             m_Items.append({tr("Control mouse with gamepad"), onOff(m_Input.isGamepadMouseActive()), Action::GamepadMouse, {}, false});
         }
@@ -226,6 +230,9 @@ void QuickMenu::activateItem(int index)
 
     switch (item.action) {
     case Action::Keyboard:
+        openKeyboard();
+        break;
+    case Action::BuiltInKeyboard:
         setPage(Page::Keyboard);
         break;
     case Action::SpecialKeys:
@@ -280,6 +287,20 @@ void QuickMenu::activateItem(int index)
         close();
         sendKeyCombo(item.keys);
         break;
+    }
+}
+
+void QuickMenu::openKeyboard()
+{
+    if (SystemKeyboard::isSupported()) {
+        close();
+        if (m_Input.openSystemKeyboard()) {
+            return;
+        }
+        open(Page::Keyboard);
+    }
+    else {
+        setPage(Page::Keyboard);
     }
 }
 
@@ -684,7 +705,7 @@ void QuickMenu::handleButton(Uint8 button, bool pressed)
             goBack();
             break;
         case SDL_CONTROLLER_BUTTON_Y:
-            setPage(Page::Keyboard);
+            openKeyboard();
             break;
         case SDL_CONTROLLER_BUTTON_BACK:
         case SDL_CONTROLLER_BUTTON_START:

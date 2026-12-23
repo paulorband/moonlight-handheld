@@ -9,6 +9,7 @@ import StreamingPreferences 1.0
 Popup {
     property var target: null
     property var acceptCallback: null
+    property var systemKeyboardTarget: null
     property bool numeric: false
     property bool shift: false
     property int row: 0
@@ -47,9 +48,17 @@ Popup {
             return
         }
 
+        numeric = (textField.inputMethodHints & Qt.ImhDigitsOnly) !== 0
+
+        // Use the keyboard of the system if there is one. The number pad is
+        // still ours, because it's smaller and moves on to the next field.
+        if (!numeric && SdlGamepadKeyNavigation.showSystemKeyboard()) {
+            systemKeyboardTarget = textField
+            return
+        }
+
         target = textField
         acceptCallback = onAccept
-        numeric = (textField.inputMethodHints & Qt.ImhDigitsOnly) !== 0
         shift = false
         row = 0
         column = 0
@@ -59,6 +68,15 @@ Popup {
             previousUiNavMode = SdlGamepadKeyNavigation.getUiNavMode()
             SdlGamepadKeyNavigation.setUiNavMode(false)
             open()
+        }
+    }
+
+    // Close the system keyboard along with the dialog
+    readonly property bool systemKeyboardNeeded: systemKeyboardTarget !== null && systemKeyboardTarget.visible
+    onSystemKeyboardNeededChanged: {
+        if (!systemKeyboardNeeded) {
+            SdlGamepadKeyNavigation.hideSystemKeyboard()
+            systemKeyboardTarget = null
         }
     }
 

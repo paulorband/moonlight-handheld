@@ -67,6 +67,7 @@ public:
 private:
     enum class Action {
         Keyboard,
+        BuiltInKeyboard,
         SpecialKeys,
         GamepadMouse,
         TouchMode,
@@ -135,6 +136,7 @@ private:
     void buildKeys();
     void activateItem(int index);
     void goBack();
+    void openKeyboard();
 
     void move(int dx, int dy);
     void updateDirection();

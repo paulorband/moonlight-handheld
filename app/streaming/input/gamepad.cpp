@@ -60,6 +60,57 @@ SdlInputHandler::findStateForGamepad(SDL_JoystickID id)
     return nullptr;
 }
 
+// Triggers don't have an SDL_CONTROLLER_BUTTON_* value
+#define DESKTOP_INPUT_LT 30
+#define DESKTOP_INPUT_RT 31
+
+#define DESKTOP_TRIGGER_PRESS 100
+#define DESKTOP_TRIGGER_RELEASE 60
+
+#define DESKTOP_POLLING_INTERVAL 10
+#define DESKTOP_STICK_DEADZONE 0.12f
+
+// Pixels and notches per second with the stick fully tilted
+#define DESKTOP_MOUSE_SPEED 1500
+#define DESKTOP_SCROLL_SPEED 20
+
+#define DVK_TAB 0x09
+#define DVK_RETURN 0x0D
+#define DVK_ESCAPE 0x1B
+#define DVK_PRIOR 0x21
+#define DVK_NEXT 0x22
+#define DVK_LEFT 0x25
+#define DVK_UP 0x26
+#define DVK_RIGHT 0x27
+#define DVK_DOWN 0x28
+#define DVK_LSHIFT 0xA0
+
+struct DesktopAction {
+    int input;
+    int mouseButton;
+    short key;
+    bool extended;
+    bool withShift;
+};
+
+// Same defaults as the desktop mode of the ROG Ally
+static const DesktopAction k_DesktopActions[] = {
+    { SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, BUTTON_LEFT, 0, false, false },
+    { SDL_CONTROLLER_BUTTON_RIGHTSTICK, BUTTON_LEFT, 0, false, false },
+    { DESKTOP_INPUT_RT, BUTTON_RIGHT, 0, false, false },
+    { SDL_CONTROLLER_BUTTON_A, 0, DVK_RETURN, false, false },
+    { SDL_CONTROLLER_BUTTON_B, 0, DVK_ESCAPE, false, false },
+    { SDL_CONTROLLER_BUTTON_X, 0, DVK_NEXT, true, false },
+    { SDL_CONTROLLER_BUTTON_Y, 0, DVK_PRIOR, true, false },
+    { SDL_CONTROLLER_BUTTON_LEFTSHOULDER, 0, DVK_TAB, false, false },
+    { DESKTOP_INPUT_LT, 0, DVK_TAB, false, true },
+    { SDL_CONTROLLER_BUTTON_DPAD_UP, 0, DVK_UP, true, false },
+    { SDL_CONTROLLER_BUTTON_DPAD_DOWN, 0, DVK_DOWN, true, false },
+    { SDL_CONTROLLER_BUTTON_DPAD_LEFT, 0, DVK_LEFT, true, false },
+    { SDL_CONTROLLER_BUTTON_DPAD_RIGHT, 0, DVK_RIGHT, true, false },
+    { SDL_CONTROLLER_BUTTON_LEFTSTICK, 0, DVK_LSHIFT, false, false },
+};
+
 static int emulatedMouseButtonForControllerButton(Uint8 button)
 {
     switch (button) {
@@ -78,8 +129,10 @@ static int emulatedMouseButtonForControllerButton(Uint8 button)
     }
 }
 
-static void releaseEmulatedMouseButtons(GamepadState* state)
+void SdlInputHandler::releaseEmulatedMouseButtons(GamepadState* state)
 {
+    releaseDesktopInputs(state);
+
     for (int button = BUTTON_LEFT; button <= BUTTON_X2; button++) {
         if (state->emulatedMouseButtons & (1U << button)) {
             LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, button);
@@ -94,6 +147,135 @@ void SdlInputHandler::releaseAllEmulatedMouseButtons()
         if (m_GamepadState[i].mouseEmulationTimer != 0) {
             releaseEmulatedMouseButtons(&m_GamepadState[i]);
         }
+    }
+}
+
+static const DesktopAction* findDesktopAction(int input)
+{
+    for (const DesktopAction& action : k_DesktopActions) {
+        if (action.input == input) {
+            return &action;
+        }
+    }
+    return nullptr;
+}
+
+void SdlInputHandler::setDesktopInput(GamepadState* state, int input, bool down)
+{
+    const DesktopAction* action = findDesktopAction(input);
+    uint32_t mask = 1U << input;
+    if (action == nullptr || down == ((state->desktopInputs & mask) != 0)) {
+        return;
+    }
+
+    state->desktopInputs ^= mask;
+
+    if (action->mouseButton != 0) {
+        // Two inputs can share the same mouse button
+        for (const DesktopAction& other : k_DesktopActions) {
+            if (other.input != input && other.mouseButton == action->mouseButton &&
+                    (state->desktopInputs & (1U << other.input))) {
+                return;
+            }
+        }
+        LiSendMouseButtonEvent(down ? BUTTON_ACTION_PRESS : BUTTON_ACTION_RELEASE, action->mouseButton);
+        return;
+    }
+
+    bool shiftHeld = (state->desktopInputs & (1U << SDL_CONTROLLER_BUTTON_LEFTSTICK)) != 0;
+    char modifiers = (shiftHeld || action->withShift) ? MODIFIER_SHIFT : 0;
+    char keyAction = down ? KEY_ACTION_DOWN : KEY_ACTION_UP;
+    char extended = action->extended ? MODIFIER_EXTENDED : 0;
+
+    if (action->withShift && !shiftHeld && down) {
+        LiSendKeyboardEvent((short)(0x8000 | DVK_LSHIFT), KEY_ACTION_DOWN, MODIFIER_SHIFT);
+    }
+    LiSendKeyboardEvent((short)(0x8000 | action->key), keyAction, (char)(modifiers | extended));
+    if (action->withShift && !shiftHeld && !down) {
+        LiSendKeyboardEvent((short)(0x8000 | DVK_LSHIFT), KEY_ACTION_UP, 0);
+    }
+}
+
+void SdlInputHandler::releaseDesktopInputs(GamepadState* state)
+{
+    for (const DesktopAction& action : k_DesktopActions) {
+        setDesktopInput(state, action.input, false);
+    }
+    state->desktopMouseX = state->desktopMouseY = 0;
+    state->desktopScrollX = state->desktopScrollY = 0;
+}
+
+static float applyDesktopDeadzone(short x, short y, float& directionX, float& directionY)
+{
+    float magnitude = (float)qSqrt((double)x * x + (double)y * y) / 32767.0f;
+    if (magnitude < DESKTOP_STICK_DEADZONE) {
+        directionX = directionY = 0;
+        return 0;
+    }
+
+    directionX = x / 32767.0f / magnitude;
+    directionY = y / 32767.0f / magnitude;
+    return qMin((magnitude - DESKTOP_STICK_DEADZONE) / (1.0f - DESKTOP_STICK_DEADZONE), 1.0f);
+}
+
+// Returns how many whole notches to scroll
+static int accumulateDesktopScroll(float& accumulator, float amount)
+{
+    if (amount == 0) {
+        accumulator = 0;
+        return 0;
+    }
+
+    if (accumulator == 0) {
+        // Scroll as soon as the stick moves
+        accumulator = amount > 0 ? 1.0f : -1.0f;
+    }
+    else {
+        accumulator += amount;
+    }
+
+    int notches = (int)accumulator;
+    accumulator -= notches;
+    if (accumulator == 0) {
+        // Zero means that the stick was idle
+        accumulator = amount;
+    }
+    return notches;
+}
+
+void SdlInputHandler::handleDesktopControlsTick(GamepadState* state)
+{
+    const float seconds = DESKTOP_POLLING_INTERVAL / 1000.0f;
+    float directionX, directionY;
+
+    // The right stick moves the mouse
+    float deflection = applyDesktopDeadzone(state->rsX, state->rsY, directionX, directionY);
+    float distance = deflection * deflection * DESKTOP_MOUSE_SPEED * seconds;
+    state->desktopMouseX += directionX * distance;
+    state->desktopMouseY -= directionY * distance;
+
+    // Keep the fraction, so slow movements are smooth
+    int deltaX = (int)state->desktopMouseX;
+    int deltaY = (int)state->desktopMouseY;
+    if (deltaX != 0 || deltaY != 0) {
+        state->desktopMouseX -= deltaX;
+        state->desktopMouseY -= deltaY;
+        LiSendMouseMoveEvent((short)deltaX, (short)deltaY);
+    }
+
+    // The left stick scrolls, on a single axis at a time
+    deflection = applyDesktopDeadzone(state->lsX, state->lsY, directionX, directionY);
+    float amount = deflection * deflection * DESKTOP_SCROLL_SPEED * seconds;
+    bool vertical = qAbs(directionY) >= qAbs(directionX);
+    int notchesY = accumulateDesktopScroll(state->desktopScrollY,
+                                           vertical && directionY != 0 ? (directionY > 0 ? amount : -amount) : 0);
+    int notchesX = accumulateDesktopScroll(state->desktopScrollX,
+                                           !vertical ? (directionX > 0 ? amount : -amount) : 0);
+    if (notchesY != 0) {
+        LiSendScrollEvent((signed char)notchesY);
+    }
+    if (notchesX != 0) {
+        LiSendHScrollEvent((signed char)notchesX);
     }
 }
 
@@ -129,8 +311,8 @@ void SdlInputHandler::sendGamepadState(GamepadState* state)
 {
     SDL_assert(m_GamepadMask == 0x1 || m_MultiController);
 
-    if (m_QuickMenu && m_QuickMenu->isOpen()) {
-        // The quick menu is using the gamepad
+    if (isGamepadInputSuppressed()) {
+        // The quick menu or the keyboard is using the gamepad
         return;
     }
 
@@ -243,7 +425,12 @@ void SdlInputHandler::handleMouseEmulationTick(int slot)
 
     GamepadState* gamepad = &m_GamepadState[slot];
     if (gamepad->controller == nullptr || gamepad->mouseEmulationTimer == 0 ||
-            (m_QuickMenu && m_QuickMenu->isOpen())) {
+            isGamepadInputSuppressed()) {
+        return;
+    }
+
+    if (m_DesktopControls) {
+        handleDesktopControlsTick(gamepad);
         return;
     }
 
@@ -364,6 +551,17 @@ void SdlInputHandler::handleControllerAxisEvent(SDL_ControllerAxisEvent* event)
         return;
     }
 
+    if (m_DesktopControls && state->mouseEmulationTimer != 0 && !isGamepadInputSuppressed()) {
+        // Release at a lower position than we press at, so small movements don't cause extra clicks
+        auto updateTrigger = [&](int input, unsigned char value) {
+            if (value >= DESKTOP_TRIGGER_PRESS || value < DESKTOP_TRIGGER_RELEASE) {
+                setDesktopInput(state, input, value >= DESKTOP_TRIGGER_PRESS);
+            }
+        };
+        updateTrigger(DESKTOP_INPUT_LT, state->lt);
+        updateTrigger(DESKTOP_INPUT_RT, state->rt);
+    }
+
     // Only send the gamepad state to the host if it's not in mouse emulation mode
     if (state->mouseEmulationTimer == 0 && dirty) {
         sendGamepadState(state);
@@ -387,7 +585,8 @@ void SdlInputHandler::setMouseEmulationActive(GamepadState* state, bool active)
     }
     else {
         void* slotParam = (void*)(uintptr_t)(state - m_GamepadState);
-        state->mouseEmulationTimer = SDL_AddTimer(MOUSE_EMULATION_POLLING_INTERVAL, SdlInputHandler::mouseEmulationTimerCallback, slotParam);
+        state->mouseEmulationTimer = SDL_AddTimer(m_DesktopControls ? DESKTOP_POLLING_INTERVAL : MOUSE_EMULATION_POLLING_INTERVAL,
+                                                  SdlInputHandler::mouseEmulationTimerCallback, slotParam);
 
         // Send a neutral state for this gamepad before suppressing updates
         sendGamepadState(state);
@@ -447,7 +646,19 @@ void SdlInputHandler::handleQuickMenuTick()
         }
     }
 
-    if (!m_QuickMenu->tick() && !waitingForHold) {
+    if (m_SystemKeyboard.isActive()) {
+        m_SystemKeyboard.poll();
+        if (!m_SystemKeyboard.isActive()) {
+            // Don't pass the button that closed the keyboard on to the host
+            for (int i = 0; i < MAX_GAMEPADS; i++) {
+                m_GamepadState[i].buttons = 0;
+                m_GamepadState[i].backHoldStartTime = 0;
+            }
+            notifyQuickMenuClosed();
+        }
+    }
+
+    if (!m_QuickMenu->tick() && !waitingForHold && !m_SystemKeyboard.isActive()) {
         m_QuickMenu->stopTimer();
     }
 }
@@ -497,6 +708,12 @@ void SdlInputHandler::handleControllerButtonEvent(SDL_ControllerButtonEvent* eve
         if (event->button == SDL_CONTROLLER_BUTTON_START) {
             state->lastStartDownTime = SDL_GetTicks();
         }
+        else if (m_SystemKeyboard.isActive()) {
+            // Only track the button
+        }
+        else if (state->mouseEmulationTimer != 0 && m_DesktopControls) {
+            setDesktopInput(state, event->button, true);
+        }
         else if (state->mouseEmulationTimer != 0) {
             int emulatedButton = emulatedMouseButtonForControllerButton(event->button);
             if (emulatedButton != 0) {
@@ -521,7 +738,7 @@ void SdlInputHandler::handleControllerButtonEvent(SDL_ControllerButtonEvent* eve
         state->buttons &= ~k_ButtonMap[event->button];
 
         if (event->button == SDL_CONTROLLER_BUTTON_START) {
-            if (wasDown && SDL_GetTicks() - state->lastStartDownTime > MOUSE_EMULATION_LONG_PRESS_TIME) {
+            if (wasDown && !m_SystemKeyboard.isActive() && SDL_GetTicks() - state->lastStartDownTime > MOUSE_EMULATION_LONG_PRESS_TIME) {
                 if (state->mouseEmulationTimer != 0) {
                     setMouseEmulationActive(state, false);
                 }
@@ -529,6 +746,9 @@ void SdlInputHandler::handleControllerButtonEvent(SDL_ControllerButtonEvent* eve
                     setMouseEmulationActive(state, true);
                 }
             }
+        }
+        else if (state->mouseEmulationTimer != 0 && m_DesktopControls) {
+            setDesktopInput(state, event->button, false);
         }
         else if (state->mouseEmulationTimer != 0) {
             int emulatedButton = emulatedMouseButtonForControllerButton(event->button);

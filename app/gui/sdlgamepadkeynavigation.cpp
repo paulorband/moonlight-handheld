@@ -84,6 +84,7 @@ void SdlGamepadKeyNavigation::disable()
     Q_ASSERT(!m_PollingTimer->isActive());
 
     m_ActiveButtonKeys.clear();
+    m_SystemKeyboard.hide();
 
     while (!m_Gamepads.isEmpty()) {
         SDL_GameControllerClose(m_Gamepads[0]);
@@ -106,6 +107,10 @@ void SdlGamepadKeyNavigation::onPollingTimerFired()
     // Pump all gamepad events before processing
     pumpGamepadEvents();
 
+    // The system keyboard can be used with the gamepad too
+    bool ignoreInput = m_SystemKeyboard.isActive();
+    m_SystemKeyboard.poll();
+
     // Discard any pending button events on the first poll to avoid picking up
     // stale input data from the stream session (like the quit combo).
     if (m_FirstPoll) {
@@ -126,6 +131,10 @@ void SdlGamepadKeyNavigation::onPollingTimerFired()
             break;
         case SDL_CONTROLLERBUTTONDOWN:
         {
+            if (ignoreInput) {
+                break;
+            }
+
             Uint8 rawButton = event.cbutton.button;
             Uint8 mappedButton = rawButton;
 
@@ -259,6 +268,10 @@ void SdlGamepadKeyNavigation::onPollingTimerFired()
         }
     }
 
+    if (ignoreInput) {
+        return;
+    }
+
     // Handle analog sticks by polling
     for (auto gc : std::as_const(m_Gamepads)) {
         short leftX = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTX);
@@ -357,6 +370,16 @@ void SdlGamepadKeyNavigation::setUiNavMode(bool uiNavMode)
 bool SdlGamepadKeyNavigation::getUiNavMode()
 {
     return m_UiNavMode;
+}
+
+bool SdlGamepadKeyNavigation::showSystemKeyboard()
+{
+    return m_SystemKeyboard.show();
+}
+
+void SdlGamepadKeyNavigation::hideSystemKeyboard()
+{
+    m_SystemKeyboard.hide();
 }
 
 int SdlGamepadKeyNavigation::getConnectedGamepads()
