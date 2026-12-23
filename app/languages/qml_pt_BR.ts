@@ -1216,6 +1216,26 @@
         <source>Sets the resolution, frame rate, and default bitrate to match this screen, and displays Moonlight in fullscreen.</source>
         <translation>Ajusta a resolução, a taxa de quadros e o bitrate padrão para esta tela e exibe o Moonlight em tela cheia.</translation>
     </message>
+    <message>
+        <source>General</source>
+        <translation>Geral</translation>
+    </message>
+    <message>
+        <source>Video</source>
+        <translation>Vídeo</translation>
+    </message>
+    <message>
+        <source>Audio and host</source>
+        <translation>Áudio e host</translation>
+    </message>
+    <message>
+        <source>Controls</source>
+        <translation>Controles</translation>
+    </message>
+    <message>
+        <source>Advanced</source>
+        <translation>Avançado</translation>
+    </message>
 </context>
 <context>
     <name>StreamSegue</name>

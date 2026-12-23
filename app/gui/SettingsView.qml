@@ -16,8 +16,87 @@ Flickable {
 
     boundsBehavior: Flickable.OvershootBounds
 
-    contentWidth: settingsColumn1.width > settingsColumn2.width ? settingsColumn1.width : settingsColumn2.width
-    contentHeight: settingsColumn1.height > settingsColumn2.height ? settingsColumn1.height : settingsColumn2.height
+    // In handheld mode, the groups are split into tabs with a single column each
+    readonly property bool tabbed: StreamingPreferences.handheldMode
+    readonly property int currentTab: tabBar.currentIndex
+    readonly property var tabGroups: [
+        [handheldSettingsGroupBox, uiSettingsGroupBox],
+        [basicSettingsGroupBox],
+        [audioSettingsGroupBox, hostSettingsGroupBox],
+        [inputSettingsGroupBox, gamepadSettingsGroupBox],
+        [advancedSettingsGroupBox]
+    ]
+    readonly property real headerHeight: tabbed ? tabHeader.height : 0
+    readonly property real columnWidth: tabbed ? Math.min(width, 1200) : width / 2
+    readonly property real controlSpacing: tabbed ? 12 : 5
+
+    function isGroupVisible(group) {
+        return !tabbed || tabGroups[currentTab].indexOf(group) !== -1
+    }
+
+    contentWidth: tabbed ? width : settingsColumn1.width > settingsColumn2.width ? settingsColumn1.width : settingsColumn2.width
+    contentHeight: !settingsColumn2.visible ? settingsColumn1.height :
+                   !settingsColumn1.visible ? settingsColumn2.height :
+                   settingsColumn1.height > settingsColumn2.height ? settingsColumn1.height : settingsColumn2.height
+
+    // Stays in place while the settings scroll underneath
+    Rectangle {
+        id: tabHeader
+        parent: settingsPage
+        z: 1
+        width: parent.width
+        height: 56
+        visible: settingsPage.tabbed
+        color: "#303030"
+
+        // Don't interact with the settings behind this
+        MouseArea {
+            anchors.fill: parent
+        }
+
+        GamepadHint {
+            id: previousTabHint
+            anchors.left: parent.left
+            anchors.leftMargin: 12
+            anchors.verticalCenter: parent.verticalCenter
+            button: "LB"
+        }
+
+        TabBar {
+            id: tabBar
+            anchors.left: previousTabHint.right
+            anchors.right: nextTabHint.left
+            anchors.leftMargin: 4
+            anchors.rightMargin: 4
+            height: parent.height
+
+            // The gamepad uses LB and RB instead, so moving through the settings doesn't stop here
+            Repeater {
+                model: [qsTr("General"), qsTr("Video"), qsTr("Audio and host"), qsTr("Controls"), qsTr("Advanced")]
+
+                TabButton {
+                    height: tabBar.height
+                    text: modelData
+                    font.pointSize: 12
+                    font.capitalization: Font.MixedCase
+                    focusPolicy: Qt.NoFocus
+                }
+            }
+
+            onCurrentIndexChanged: {
+                autoScrollAnimation.stop()
+                settingsPage.contentY = 0
+            }
+        }
+
+        GamepadHint {
+            id: nextTabHint
+            anchors.right: parent.right
+            anchors.rightMargin: 12
+            anchors.verticalCenter: parent.verticalCenter
+            button: "RB"
+        }
+    }
 
     ScrollBar.vertical: ScrollBar {
         anchors {
@@ -56,9 +135,9 @@ Flickable {
             // Ensure some extra space is visible around the element we're scrolling to
             var scrollMargin = height > 100 ? 50 : 0
 
-            if (pos.y - scrollMargin < contentY) {
+            if (pos.y - scrollMargin - headerHeight < contentY) {
                 autoScrollAnimation.from = contentY
-                autoScrollAnimation.to = Math.max(pos.y - scrollMargin, 0)
+                autoScrollAnimation.to = Math.max(pos.y - scrollMargin - headerHeight, 0)
                 autoScrollAnimation.start()
             }
             else if (pos.y + item.height + scrollMargin > contentY + height) {
@@ -69,30 +148,16 @@ Flickable {
         }
     }
 
-    // Moves focus to the first control of the next or previous settings group
-    function changeGroup(delta) {
-        var groups = [handheldSettingsGroupBox, basicSettingsGroupBox, audioSettingsGroupBox, hostSettingsGroupBox,
-                      uiSettingsGroupBox, inputSettingsGroupBox, gamepadSettingsGroupBox, advancedSettingsGroupBox]
-
-        var current = -1
-        for (var item = Window.activeFocusItem; item && current === -1; item = item.parent) {
-            current = groups.indexOf(item)
-        }
-
-        var next = current === -1 ? 0 : (current + delta + groups.length) % groups.length
-        groups[next].nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
-
-        // Show the whole group rather than only the focused control
-        autoScrollAnimation.stop()
-        autoScrollAnimation.from = contentY
-        autoScrollAnimation.to = Math.max(0, Math.min(groups[next].mapToItem(contentItem, 0, 0).y - 10, contentHeight - height))
-        autoScrollAnimation.start()
+    // Switches to the next or previous tab and moves focus to its first control
+    function changeTab(delta) {
+        tabBar.currentIndex = (currentTab + delta + tabBar.count) % tabBar.count
+        tabGroups[currentTab][0].nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
     }
 
     // The gamepad's LB and RB buttons are sent as these keys in handheld mode
     Keys.onPressed: {
-        if (event.key === Qt.Key_PageUp || event.key === Qt.Key_PageDown) {
-            changeGroup(event.key === Qt.Key_PageDown ? 1 : -1)
+        if (tabbed && (event.key === Qt.Key_PageUp || event.key === Qt.Key_PageDown)) {
+            changeTab(event.key === Qt.Key_PageDown ? 1 : -1)
             event.accepted = true
         }
     }
@@ -152,12 +217,16 @@ Flickable {
 
     Column {
         padding: 10
+        topPadding: 10 + settingsPage.headerHeight
         id: settingsColumn1
-        width: settingsPage.width / 2
+        x: settingsPage.tabbed ? (settingsPage.width - width) / 2 : 0
+        width: settingsPage.columnWidth
+        visible: !settingsPage.tabbed || settingsPage.currentTab <= 2
         spacing: 15
 
         GroupBox {
             id: handheldSettingsGroupBox
+            visible: settingsPage.isGroupVisible(this)
             width: (parent.width - (parent.leftPadding + parent.rightPadding))
             padding: 12
             title: "<font color=\"skyblue\">" + qsTr("Handheld Settings") + "</font>"
@@ -165,7 +234,7 @@ Flickable {
 
             Column {
                 anchors.fill: parent
-                spacing: 5
+                spacing: settingsPage.controlSpacing
 
                 CheckBox {
                     id: handheldModeCheck
@@ -200,6 +269,7 @@ Flickable {
 
         GroupBox {
             id: basicSettingsGroupBox
+            visible: settingsPage.isGroupVisible(this)
             width: (parent.width - (parent.leftPadding + parent.rightPadding))
             padding: 12
             title: "<font color=\"skyblue\">" + qsTr("Basic Settings") + "</font>"
@@ -207,7 +277,7 @@ Flickable {
 
             Column {
                 anchors.fill: parent
-                spacing: 5
+                spacing: settingsPage.controlSpacing
 
                 Label {
                     width: parent.width
@@ -840,7 +910,7 @@ Flickable {
                 AutoResizingComboBox {
                     // This is used on initialization and upon retranslation
                     function reinitialize() {
-                        if (!visible) {
+                        if (!SystemProperties.hasDesktopEnvironment) {
                             // Do nothing if the control won't even be visible
                             return
                         }
@@ -974,6 +1044,7 @@ Flickable {
         GroupBox {
 
             id: audioSettingsGroupBox
+            visible: settingsPage.isGroupVisible(this)
             width: (parent.width - (parent.leftPadding + parent.rightPadding))
             padding: 12
             title: "<font color=\"skyblue\">" + qsTr("Audio Settings") + "</font>"
@@ -981,7 +1052,7 @@ Flickable {
 
             Column {
                 anchors.fill: parent
-                spacing: 5
+                spacing: settingsPage.controlSpacing
 
                 Label {
                     width: parent.width
@@ -1067,6 +1138,7 @@ Flickable {
 
         GroupBox {
             id: hostSettingsGroupBox
+            visible: settingsPage.isGroupVisible(this)
             width: (parent.width - (parent.leftPadding + parent.rightPadding))
             padding: 12
             title: "<font color=\"skyblue\">" + qsTr("Host Settings") + "</font>"
@@ -1074,7 +1146,7 @@ Flickable {
 
             Column {
                 anchors.fill: parent
-                spacing: 5
+                spacing: settingsPage.controlSpacing
 
                 CheckBox {
                     id: optimizeGameSettingsCheck
@@ -1107,6 +1179,7 @@ Flickable {
 
         GroupBox {
             id: uiSettingsGroupBox
+            visible: settingsPage.isGroupVisible(this)
             width: (parent.width - (parent.leftPadding + parent.rightPadding))
             padding: 12
             title: "<font color=\"skyblue\">" + qsTr("UI Settings") + "</font>"
@@ -1114,7 +1187,7 @@ Flickable {
 
             Column {
                 anchors.fill: parent
-                spacing: 5
+                spacing: settingsPage.controlSpacing
 
                 Label {
                     width: parent.width
@@ -1306,7 +1379,7 @@ Flickable {
                 AutoResizingComboBox {
                     // ignore setting the index at first, and actually set it when the component is loaded
                     Component.onCompleted: {
-                        if (!visible) {
+                        if (!SystemProperties.hasDesktopEnvironment) {
                             // Do nothing if the control won't even be visible
                             return
                         }
@@ -1408,14 +1481,17 @@ Flickable {
 
     Column {
         padding: 10
+        topPadding: 10 + settingsPage.headerHeight
         rightPadding: 20
-        anchors.left: settingsColumn1.right
         id: settingsColumn2
-        width: settingsPage.width / 2
+        x: settingsPage.tabbed ? (settingsPage.width - width) / 2 : settingsColumn1.width
+        width: settingsPage.columnWidth
+        visible: !settingsPage.tabbed || settingsPage.currentTab >= 3
         spacing: 15
 
         GroupBox {
             id: inputSettingsGroupBox
+            visible: settingsPage.isGroupVisible(this)
             width: (parent.width - (parent.leftPadding + parent.rightPadding))
             padding: 12
             title: "<font color=\"skyblue\">" + qsTr("Input Settings") + "</font>"
@@ -1423,7 +1499,7 @@ Flickable {
 
             Column {
                 anchors.fill: parent
-                spacing: 5
+                spacing: settingsPage.controlSpacing
 
                 CheckBox {
                     id: absoluteMouseCheck
@@ -1466,11 +1542,6 @@ Flickable {
                     AutoResizingComboBox {
                         // ignore setting the index at first, and actually set it when the component is loaded
                         Component.onCompleted: {
-                            if (!visible) {
-                                // Do nothing if the control won't even be visible
-                                return
-                            }
-
                             var saved_syskeysmode = StreamingPreferences.captureSysKeysMode
                             currentIndex = 0
                             for (var i = 0; i < captureSysKeysModeListModel.count; i++) {
@@ -1568,6 +1639,7 @@ Flickable {
 
         GroupBox {
             id: gamepadSettingsGroupBox
+            visible: settingsPage.isGroupVisible(this)
             width: (parent.width - (parent.leftPadding + parent.rightPadding))
             padding: 12
             title: "<font color=\"skyblue\">" + qsTr("Gamepad Settings") + "</font>"
@@ -1575,7 +1647,7 @@ Flickable {
 
             Column {
                 anchors.fill: parent
-                spacing: 5
+                spacing: settingsPage.controlSpacing
 
                 CheckBox {
                     id: swapFaceButtonsCheck
@@ -1643,6 +1715,7 @@ Flickable {
 
         GroupBox {
             id: advancedSettingsGroupBox
+            visible: settingsPage.isGroupVisible(this)
             width: (parent.width - (parent.leftPadding + parent.rightPadding))
             padding: 12
             title: "<font color=\"skyblue\">" + qsTr("Advanced Settings") + "</font>"
@@ -1650,7 +1723,7 @@ Flickable {
 
             Column {
                 anchors.fill: parent
-                spacing: 5
+                spacing: settingsPage.controlSpacing
 
                 Label {
                     width: parent.width
